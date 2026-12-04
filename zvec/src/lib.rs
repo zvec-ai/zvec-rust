@@ -55,6 +55,7 @@ pub use config::{
 };
 pub use doc::Doc;
 pub use error::{Error, ErrorCode, Result};
+pub use half::f16;
 pub use multi_query::{MultiQuery, SubQuery};
 pub use query::{
     DiskannQueryParams, FlatQueryParams, Fts, FtsQueryParams, GroupBySearchQuery, HnswQueryParams,

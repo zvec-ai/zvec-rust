@@ -1,6 +1,8 @@
 use std::ffi::CStr;
 use std::os::raw::c_void;
 
+use half::f16;
+
 use crate::error::{check_error, to_cstring, Error, ErrorCode, Result};
 use crate::types::DataType;
 
@@ -250,8 +252,8 @@ impl Doc {
         })
     }
 
-    /// Adds a dense FP16 vector field. Each `u16` holds one IEEE 754 binary16 bit pattern.
-    pub fn add_vector_f16_bits(&mut self, name: &str, vector: &[u16]) -> Result<()> {
+    /// Adds a dense FP16 vector field.
+    pub fn add_vector_f16(&mut self, name: &str, vector: &[f16]) -> Result<()> {
         let c_name = to_cstring(name)?;
         check_error(unsafe {
             zvec_rust_sys::zvec_doc_add_field_by_value(
@@ -512,9 +514,9 @@ impl Doc {
         self.get_basic_field(name, DataType::Double)
     }
 
-    /// Gets a dense FP16 vector as IEEE 754 binary16 bit patterns.
+    /// Gets a dense FP16 vector field value.
     /// Returns `Ok(None)` if the field does not exist or is null.
-    pub fn get_vector_f16_bits(&self, name: &str) -> Result<Option<Vec<u16>>> {
+    pub fn get_vector_f16(&self, name: &str) -> Result<Option<Vec<f16>>> {
         if !self.has_field(name) || self.is_field_null(name) {
             return Ok(None);
         }

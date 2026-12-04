@@ -1,5 +1,7 @@
 use std::os::raw::c_void;
 
+use half::f16;
+
 use crate::error::{check_error, to_cstring, Error, ErrorCode, Result};
 
 /// HNSW-specific query parameters.
@@ -344,8 +346,8 @@ impl SearchQuery {
         Self::new_dense(field_name, vector, topk)
     }
 
-    /// Queries a dense FP16 field using one IEEE 754 binary16 bit pattern per dimension.
-    pub fn new_f16_bits(field_name: &str, vector: &[u16], topk: i32) -> Result<Self> {
+    /// Creates a dense FP16 query with the given field name, query vector, and topk.
+    pub fn new_f16(field_name: &str, vector: &[f16], topk: i32) -> Result<Self> {
         Self::new_dense(field_name, vector, topk)
     }
 
@@ -523,7 +525,7 @@ impl Drop for SearchQuery {
 #[derive(Debug, PartialEq)]
 enum DenseVector {
     F32(Vec<f32>),
-    F16Bits(Vec<u16>),
+    F16(Vec<f16>),
 }
 
 /// Builder for constructing a [`SearchQuery`].
@@ -566,9 +568,9 @@ impl SearchQueryBuilder {
         self
     }
 
-    /// Sets the query vector for a dense FP16 field using IEEE 754 binary16 bit patterns.
-    pub fn vector_f16_bits(mut self, vector: &[u16]) -> Self {
-        self.vector = Some(DenseVector::F16Bits(vector.to_vec()));
+    /// Sets the query vector for a dense FP16 field.
+    pub fn vector_f16(mut self, vector: &[f16]) -> Self {
+        self.vector = Some(DenseVector::F16(vector.to_vec()));
         self
     }
 
@@ -618,7 +620,7 @@ impl SearchQueryBuilder {
     ///
     /// The query kind follows from what was set on the builder:
     ///
-    /// - `vector(..)` or `vector_f16_bits(..)` with `field_name(..)` builds a dense
+    /// - `vector(..)` or `vector_f16(..)` with `field_name(..)` builds a dense
     ///   vector query. Adding an FTS clause produces a hybrid search.
     /// - `field_name(..)` plus an FTS clause and no vector builds a keyword-only
     ///   query, equivalent to [`SearchQuery::fts`].
@@ -658,9 +660,7 @@ impl SearchQueryBuilder {
                 })?;
                 let mut query = match vector {
                     DenseVector::F32(values) => SearchQuery::new(&field_name, &values, topk)?,
-                    DenseVector::F16Bits(bits) => {
-                        SearchQuery::new_f16_bits(&field_name, &bits, topk)?
-                    }
+                    DenseVector::F16(values) => SearchQuery::new_f16(&field_name, &values, topk)?,
                 };
                 if let Some(payload) = &fts {
                     query.set_fts(payload)?;

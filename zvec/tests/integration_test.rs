@@ -561,30 +561,31 @@ fn test_dense_fp16_round_trip_and_search() {
         .unwrap();
     let collection = Collection::create_and_open(path.to_str().unwrap(), &schema, None).unwrap();
 
-    // [0.1, -0.2, 1.25, -0.0] rounded to binary16, including the sign bit of zero.
-    let near = [0x2e66, 0xb266, 0x3d00, 0x8000];
-    let mid = [0x2e66, 0xb266, 0x3800, 0x0000];
-    let far = [0x0000, 0x3c00, 0x0000, 0x0000];
-    for (pk, bits) in [("far", far), ("mid", mid), ("near", near)] {
+    let near = [0.1, -0.2, 1.25, -0.0].map(f16::from_f32);
+    let mid = [0.1, -0.2, 0.5, 0.0].map(f16::from_f32);
+    let far = [0.0, 1.0, 0.0, 0.0].map(f16::from_f32);
+    for (pk, vector) in [("far", far), ("mid", mid), ("near", near)] {
         let mut doc = Doc::new().unwrap();
         doc.set_pk(pk);
-        doc.add_vector_f16_bits("embedding", &bits).unwrap();
+        doc.add_vector_f16("embedding", &vector).unwrap();
         assert_eq!(collection.insert(&[&doc]).unwrap().success_count, 1);
     }
 
     let fetched = collection.fetch(&["near"]).unwrap();
     assert_eq!(fetched.len(), 1);
-    let stored = fetched[0].get_vector_f16_bits("embedding").unwrap();
-    assert_eq!(stored.as_deref(), Some(near.as_slice()));
+    let stored = fetched[0].get_vector_f16("embedding").unwrap().unwrap();
+    // Check the rounded binary16 values, including the sign bit of zero.
+    let bits: Vec<_> = stored.into_iter().map(f16::to_bits).collect();
+    assert_eq!(bits, [0x2e66, 0xb266, 0x3d00, 0x8000]);
 
-    let direct = SearchQuery::new_f16_bits("embedding", &near, 2).unwrap();
+    let direct = SearchQuery::new_f16("embedding", &near, 2).unwrap();
     let hits = collection.query(&direct).unwrap();
     let keys: Vec<_> = hits.iter().map(Doc::get_pk).collect();
     assert_eq!(keys, [Some("near"), Some("mid")]);
 
     let built = SearchQuery::builder()
         .field_name("embedding")
-        .vector_f16_bits(&far)
+        .vector_f16(&far)
         .topk(1)
         .build()
         .unwrap();
