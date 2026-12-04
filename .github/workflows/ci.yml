@@ -105,6 +105,16 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libaio-dev
         shell: bash
 
+      - name: Install CMake for the native build (Unix)
+        # CMake 4.5 rejects the source_group paths in Arrow's bundled Boost.Locale 1.88.
+        # Use the same CMake release as the Windows build.
+        if: runner.os != 'Windows'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cmake-env"
+          "$RUNNER_TEMP/cmake-env/bin/pip" install cmake==3.30.0
+          echo "$RUNNER_TEMP/cmake-env/bin" >> "$GITHUB_PATH"
+        shell: bash
+
       - name: Build zvec C library (Unix)
         if: runner.os != 'Windows'
         run: |

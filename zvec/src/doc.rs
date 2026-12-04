@@ -1,6 +1,8 @@
 use std::ffi::CStr;
 use std::os::raw::c_void;
 
+use half::f16;
+
 use crate::error::{check_error, to_cstring, Error, ErrorCode, Result};
 use crate::types::DataType;
 
@@ -246,6 +248,20 @@ impl Doc {
                 DataType::Double as u32,
                 &value as *const f64 as *const c_void,
                 std::mem::size_of::<f64>(),
+            )
+        })
+    }
+
+    /// Adds a dense FP16 vector field.
+    pub fn add_vector_f16(&mut self, name: &str, vector: &[f16]) -> Result<()> {
+        let c_name = to_cstring(name)?;
+        check_error(unsafe {
+            zvec_rust_sys::zvec_doc_add_field_by_value(
+                self.handle,
+                c_name.as_ptr(),
+                DataType::VectorFp16 as u32,
+                vector.as_ptr() as *const c_void,
+                std::mem::size_of_val(vector),
             )
         })
     }
@@ -496,6 +512,15 @@ impl Doc {
     /// Gets an f64 field value. Returns `Ok(None)` if the field does not exist or is null.
     pub fn get_f64(&self, name: &str) -> Result<Option<f64>> {
         self.get_basic_field(name, DataType::Double)
+    }
+
+    /// Gets a dense FP16 vector field value.
+    /// Returns `Ok(None)` if the field does not exist or is null.
+    pub fn get_vector_f16(&self, name: &str) -> Result<Option<Vec<f16>>> {
+        if !self.has_field(name) || self.is_field_null(name) {
+            return Ok(None);
+        }
+        self.get_typed_vec(name, DataType::VectorFp16)
     }
 
     /// Gets a dense FP32 vector field value. Returns `Ok(None)` if the field does not exist or is null.
