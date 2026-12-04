@@ -546,6 +546,54 @@ fn test_projected_fetch_is_destructive_when_written_back() {
 }
 
 #[test]
+fn test_dense_fp16_round_trip_and_search() {
+    ensure_initialized();
+    let tmp_dir = tempfile::tempdir().unwrap();
+    let path = tmp_dir.path().join("fp16");
+    let schema = CollectionSchema::builder("embeddings")
+        .add_vector_field(
+            "embedding",
+            DataType::VectorFp16,
+            4,
+            IndexParams::flat(MetricType::Cosine).unwrap(),
+        )
+        .build()
+        .unwrap();
+    let collection = Collection::create_and_open(path.to_str().unwrap(), &schema, None).unwrap();
+
+    // [0.1, -0.2, 1.25, -0.0] rounded to binary16, including the sign bit of zero.
+    let near = [0x2e66, 0xb266, 0x3d00, 0x8000];
+    let mid = [0x2e66, 0xb266, 0x3800, 0x0000];
+    let far = [0x0000, 0x3c00, 0x0000, 0x0000];
+    for (pk, bits) in [("far", far), ("mid", mid), ("near", near)] {
+        let mut doc = Doc::new().unwrap();
+        doc.set_pk(pk);
+        doc.add_vector_f16_bits("embedding", &bits).unwrap();
+        assert_eq!(collection.insert(&[&doc]).unwrap().success_count, 1);
+    }
+
+    let fetched = collection.fetch(&["near"]).unwrap();
+    assert_eq!(fetched.len(), 1);
+    let stored = fetched[0].get_vector_f16_bits("embedding").unwrap();
+    assert_eq!(stored.as_deref(), Some(near.as_slice()));
+
+    let direct = SearchQuery::new_f16_bits("embedding", &near, 2).unwrap();
+    let hits = collection.query(&direct).unwrap();
+    let keys: Vec<_> = hits.iter().map(Doc::get_pk).collect();
+    assert_eq!(keys, [Some("near"), Some("mid")]);
+
+    let built = SearchQuery::builder()
+        .field_name("embedding")
+        .vector_f16_bits(&far)
+        .topk(1)
+        .build()
+        .unwrap();
+    let hits = collection.query(&built).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].get_pk(), Some("far"));
+}
+
+#[test]
 fn test_collection_vector_query() {
     ensure_initialized();
 
