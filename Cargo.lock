@@ -914,7 +914,7 @@ checksum = "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
 
 [[package]]
 name = "zvec-rpath-smoke"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "zvec-rust",
  "zvec-rust-build",
@@ -922,7 +922,7 @@ dependencies = [
 
 [[package]]
 name = "zvec-rust"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "criterion",
  "half",
@@ -933,8 +933,8 @@ dependencies = [
 
 [[package]]
 name = "zvec-rust-build"
-version = "0.8.1"
+version = "0.9.0"
 
 [[package]]
 name = "zvec-rust-sys"
-version = "0.8.1"
+version = "0.9.0"
