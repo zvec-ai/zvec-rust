@@ -11,6 +11,10 @@ pub struct HnswQueryParams {
 
 impl HnswQueryParams {
     /// Creates new HNSW query parameters.
+    ///
+    /// - `ef`: exploration factor during search (default in the C library:
+    ///   300). Must be in `1..=2048`; `0` is rejected at search time rather
+    ///   than read as "use the default".
     pub fn new(ef: i32, radius: f32, is_linear: bool, is_using_refiner: bool) -> Self {
         let handle = unsafe {
             zvec_rust_sys::zvec_query_params_hnsw_create(ef, radius, is_linear, is_using_refiner)
