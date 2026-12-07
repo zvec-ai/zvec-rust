@@ -428,10 +428,9 @@ impl Doc {
 
     fn get_pointer_field(
         &self,
-        name: &str,
+        c_name: &CStr,
         data_type: DataType,
     ) -> Result<Option<(*const c_void, usize)>> {
-        let c_name = to_cstring(name)?;
         let mut value_ptr: *const c_void = std::ptr::null();
         let mut value_size: usize = 0;
         check_error(unsafe {
@@ -450,7 +449,15 @@ impl Doc {
     }
 
     fn get_typed_vec<T: Copy>(&self, name: &str, data_type: DataType) -> Result<Option<Vec<T>>> {
-        let Some((ptr, size)) = self.get_pointer_field(name, data_type)? else {
+        self.get_typed_vec_by_c_name(&to_cstring(name)?, data_type)
+    }
+
+    fn get_typed_vec_by_c_name<T: Copy>(
+        &self,
+        c_name: &CStr,
+        data_type: DataType,
+    ) -> Result<Option<Vec<T>>> {
+        let Some((ptr, size)) = self.get_pointer_field(c_name, data_type)? else {
             return Ok(None);
         };
         let elem_size = std::mem::size_of::<T>();
@@ -470,7 +477,8 @@ impl Doc {
 
     /// Gets a string field value. Returns `Ok(None)` if the field does not exist or is null.
     pub fn get_string(&self, name: &str) -> Result<Option<String>> {
-        let Some((ptr, _size)) = self.get_pointer_field(name, DataType::String)? else {
+        let c_name = to_cstring(name)?;
+        let Some((ptr, _size)) = self.get_pointer_field(&c_name, DataType::String)? else {
             return Ok(None);
         };
         unsafe {
@@ -516,11 +524,13 @@ impl Doc {
 
     /// Gets a dense FP16 vector field value.
     /// Returns `Ok(None)` if the field does not exist or is null.
+    /// Returns [`ErrorCode::InvalidArgument`] if the name contains an interior null byte.
     pub fn get_vector_f16(&self, name: &str) -> Result<Option<Vec<f16>>> {
-        if !self.has_field(name) || self.is_field_null(name) {
+        let c_name = to_cstring(name)?;
+        if !unsafe { zvec_rust_sys::zvec_doc_has_field_value(self.handle, c_name.as_ptr()) } {
             return Ok(None);
         }
-        self.get_typed_vec(name, DataType::VectorFp16)
+        self.get_typed_vec_by_c_name(&c_name, DataType::VectorFp16)
     }
 
     /// Gets a dense FP32 vector field value. Returns `Ok(None)` if the field does not exist or is null.

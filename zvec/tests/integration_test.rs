@@ -281,6 +281,20 @@ fn test_doc_vector_f32_field() {
 }
 
 #[test]
+fn test_doc_vector_f16_invalid_name_missing_and_null() {
+    ensure_initialized();
+    let mut doc = Doc::new().unwrap();
+
+    let err = doc.get_vector_f16("a\0b").unwrap_err();
+    assert_eq!(err.code, ErrorCode::InvalidArgument);
+    assert_eq!(doc.get_vector_f16("embedding").unwrap(), None);
+
+    doc.set_field_null("embedding").unwrap();
+    assert!(doc.is_field_null("embedding"));
+    assert_eq!(doc.get_vector_f16("embedding").unwrap(), None);
+}
+
+#[test]
 fn test_doc_null_field() {
     ensure_initialized();
 
