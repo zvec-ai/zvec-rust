@@ -12,19 +12,20 @@ use crate::types::{DataType, IndexType, MetricType, QuantizeType};
 /// [`Default`] reproduces the C initializer `ZVEC_PQ_QUANTIZER_PARAMS_DEFAULT`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PqQuantizerParams {
-    /// Number of sub-quantizers (chunks). The vector dimension must be
-    /// divisible by it, and it must be positive.
+    /// Number of sub-quantizers (chunks). Must be positive and must not exceed
+    /// the vector dimension; with `num_bits == 4` the dimension must also be
+    /// divisible by it.
     pub num_chunk: i32,
     /// Bits per sub-quantizer code: `4` or `8`.
     pub num_bits: i32,
-    /// Learn an OPQ rotation instead of quantizing the raw vectors. Both
-    /// iteration counts must then be non-zero.
+    /// Learn an OPQ rotation instead of quantizing the raw vectors.
     pub enable_rotate: bool,
-    /// Use the FastScan SIMD layout. Requires `num_bits == 4`.
+    /// Use the FastScan SIMD layout. Requires `num_bits == 4` and an IVF index.
     pub fast_scan: bool,
-    /// Outer OPQ iterations.
+    /// Outer OPQ iterations. Must be non-zero, whether or not `enable_rotate`.
     pub opq_iter: u32,
-    /// Inner PQ iterations performed per OPQ step.
+    /// Inner PQ iterations performed per OPQ step. Must be non-zero, whether or
+    /// not `enable_rotate`.
     pub opq_pq_iter: u32,
 }
 
@@ -147,7 +148,8 @@ impl IndexParams {
     /// memory-efficient approximate search.
     ///
     /// - `nlist`: number of cluster centers
-    /// - `total_bits`: total bits for RaBitQ quantization
+    /// - `total_bits`: total bits for RaBitQ quantization, `1`-`9`; `0`
+    ///   selects the library default (`7`)
     /// - `sample_count`: sample count for training; `0` uses all vectors
     pub fn ivf_rabitq(
         metric: MetricType,
@@ -208,7 +210,8 @@ impl IndexParams {
     ///
     /// - `max_degree`: graph connectivity, i.e. max out-degree of the graph (typical: 64)
     /// - `list_size`: build-time candidate list size during construction (typical: 100)
-    /// - `pq_chunk_num`: PQ chunk count; `0` disables product quantization
+    /// - `pq_chunk_num`: PQ chunk count; `0` lets the builder derive the count
+    ///   from the vector dimension instead of disabling product quantization
     pub fn diskann(
         metric: MetricType,
         max_degree: i32,
@@ -265,6 +268,16 @@ impl IndexParams {
     /// Creates FTS (Full-Text Search) index parameters.
     ///
     /// All parameters are optional — passing `None` keeps the library default.
+    ///
+    /// - `tokenizer_name`: `"standard"`, `"ngram"`, `"jieba"` or `"whitespace"`
+    /// - `filters`: any of `"code"`, `"lowercase"`, `"ascii_folding"` and
+    ///   `"stemmer"`. `"code"`, added in zvec v0.9.0, emits whole identifiers
+    ///   such as `getHTTP_response` alongside their camelCase, acronym and
+    ///   snake_case subwords; list it before `"lowercase"` so the case
+    ///   boundaries survive. A field using it rejects phrase expressions in
+    ///   `query_string`.
+    /// - `extra_params`: a JSON object string holding the keys the selected
+    ///   tokenizer and filters accept, for example `{"stemmer_lang":"porter"}`
     pub fn fts(
         tokenizer_name: Option<&str>,
         filters: Option<&[&str]>,
@@ -386,9 +399,10 @@ impl IndexParams {
     /// ```
     ///
     /// PQ supports FP32 IVF fields with the `L2`, `Ip` and `Cosine` metrics.
-    /// `num_bits` is `4` or `8`, `fast_scan` requires 4 bits, and the vector
-    /// dimension must be divisible by `num_chunk` — the schema is validated
-    /// when the collection is created.
+    /// `num_chunk` must be positive and must not exceed the vector dimension,
+    /// `num_bits` is `4` or `8`, `fast_scan` requires 4 bits, and 4-bit PQ
+    /// requires the dimension to be divisible by `num_chunk` — the schema is
+    /// validated when the collection is created.
     ///
     /// Only IVF index params accept PQ configuration; every other index type
     /// returns [`ErrorCode::InvalidArgument`], as does an invalid combination

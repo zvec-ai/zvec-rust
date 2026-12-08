@@ -85,3 +85,90 @@ fn test_fts_only_query_returns_keyword_matches() {
         "keyword query must return exactly the two matching rows"
     );
 }
+
+/// The `code` token filter, new in zvec v0.9.0, emits whole identifiers
+/// alongside their camelCase, acronym and snake_case subwords, so an identifier
+/// becomes searchable by the parts a plain tokenizer would swallow.
+#[test]
+fn test_fts_code_filter_exposes_identifier_subwords() {
+    ensure_initialized();
+
+    let tmp_dir = tempfile::tempdir().unwrap();
+    let dir = tmp_dir.path().join("zvec_data");
+
+    // `code` must precede `lowercase`: the subwords are split on case
+    // boundaries that lowercasing would erase.
+    let schema = CollectionSchema::builder("fts_code_filter_test")
+        .add_field(FieldSchema::new("id", DataType::String, false, 0).unwrap())
+        .add_indexed_field(
+            "content",
+            DataType::String,
+            IndexParams::fts(Some("standard"), Some(&["code", "lowercase"]), None).unwrap(),
+        )
+        .build()
+        .expect("failed to build schema");
+
+    let collection = Collection::create_and_open(dir.to_str().unwrap(), &schema, None)
+        .expect("failed to create collection");
+
+    let texts = [
+        "call getHTTP_response to refresh the cache",
+        "a snake_case helper parses identifiers",
+        "unrelated prose about vector databases",
+    ];
+    let mut docs = Vec::new();
+    for (i, text) in texts.iter().enumerate() {
+        let mut doc = Doc::new().unwrap();
+        doc.set_pk(&format!("pk_{}", i));
+        doc.add_string("id", &format!("pk_{}", i)).unwrap();
+        doc.add_string("content", text).unwrap();
+        docs.push(doc);
+    }
+    let doc_refs: Vec<&Doc> = docs.iter().collect();
+    let result = collection.insert(&doc_refs).unwrap();
+    assert_eq!(result.success_count, texts.len() as u64);
+    collection.flush().expect("flush before query");
+
+    let contents = |term: &str| -> Vec<String> {
+        let mut fts = Fts::new().unwrap();
+        fts.set_match_string(term).unwrap();
+        let query = SearchQuery::fts("content", &fts, 10).expect("build FTS query");
+        let mut got: Vec<String> = collection
+            .query(&query)
+            .expect("FTS query must run")
+            .iter()
+            .map(|d| d.get_string("content").unwrap().unwrap())
+            .collect();
+        got.sort();
+        got
+    };
+
+    // `http` is only reachable through the acronym subword of getHTTP_response.
+    assert_eq!(
+        contents("http"),
+        vec!["call getHTTP_response to refresh the cache".to_string()],
+        "code filter must expose the acronym subword"
+    );
+
+    // The whole identifier is still searchable, lowercased.
+    assert_eq!(
+        contents("gethttpresponse"),
+        vec!["call getHTTP_response to refresh the cache".to_string()],
+        "code filter must keep the complete identifier"
+    );
+
+    // snake_case splits the same way.
+    assert_eq!(
+        contents("snake"),
+        vec!["a snake_case helper parses identifiers".to_string()],
+        "code filter must expose the snake_case subword"
+    );
+
+    // An ordinary prose token is untouched: the filter adds subwords, it does
+    // not replace the tokenizer's own output.
+    assert_eq!(
+        contents("databases"),
+        vec!["unrelated prose about vector databases".to_string()],
+        "ordinary tokens must survive the code filter"
+    );
+}
