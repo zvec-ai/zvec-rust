@@ -12,6 +12,7 @@ categories = ["database", "api-bindings"]
 links = "zvec_rust"
 
 [dependencies]
+half = "2.4.1"
 zvec-rust-sys = { path = "../zvec-sys", version = "0.8.1" }
 
 [features]

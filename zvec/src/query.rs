@@ -1,5 +1,7 @@
 use std::os::raw::c_void;
 
+use half::f16;
+
 use crate::error::{check_error, to_cstring, Error, ErrorCode, Result};
 
 /// HNSW-specific query parameters.
@@ -339,8 +341,17 @@ impl SearchQuery {
         SearchQuery { handle }
     }
 
-    /// Creates a new vector query with the given field name, query vector, and topk.
+    /// Creates a dense FP32 query with the given field name, query vector, and topk.
     pub fn new(field_name: &str, vector: &[f32], topk: i32) -> Result<Self> {
+        Self::new_dense(field_name, vector, topk)
+    }
+
+    /// Creates a dense FP16 query with the given field name, query vector, and topk.
+    pub fn new_f16(field_name: &str, vector: &[f16], topk: i32) -> Result<Self> {
+        Self::new_dense(field_name, vector, topk)
+    }
+
+    fn new_dense<T>(field_name: &str, vector: &[T], topk: i32) -> Result<Self> {
         let handle = unsafe { zvec_rust_sys::zvec_vector_query_create() };
         if handle.is_null() {
             return Err(Error {
@@ -511,10 +522,16 @@ impl Drop for SearchQuery {
     }
 }
 
+#[derive(Debug, PartialEq)]
+enum DenseVector {
+    F32(Vec<f32>),
+    F16(Vec<f16>),
+}
+
 /// Builder for constructing a [`SearchQuery`].
 pub struct SearchQueryBuilder {
     field_name: Option<String>,
-    vector: Option<Vec<f32>>,
+    vector: Option<DenseVector>,
     topk: i32,
     filter: Option<String>,
     include_vector: Option<bool>,
@@ -545,9 +562,15 @@ impl SearchQueryBuilder {
         self
     }
 
-    /// Sets the query vector.
+    /// Sets the query vector for a dense FP32 field.
     pub fn vector(mut self, vector: &[f32]) -> Self {
-        self.vector = Some(vector.to_vec());
+        self.vector = Some(DenseVector::F32(vector.to_vec()));
+        self
+    }
+
+    /// Sets the query vector for a dense FP16 field.
+    pub fn vector_f16(mut self, vector: &[f16]) -> Self {
+        self.vector = Some(DenseVector::F16(vector.to_vec()));
         self
     }
 
@@ -597,8 +620,8 @@ impl SearchQueryBuilder {
     ///
     /// The query kind follows from what was set on the builder:
     ///
-    /// - `vector(..)` plus `field_name(..)` builds a dense vector query; an FTS
-    ///   clause set alongside it is layered on top, producing a hybrid search.
+    /// - `vector(..)` or `vector_f16(..)` with `field_name(..)` builds a dense
+    ///   vector query. Adding an FTS clause produces a hybrid search.
     /// - `field_name(..)` plus an FTS clause and no vector builds a keyword-only
     ///   query, equivalent to [`SearchQuery::fts`].
     /// - Neither a vector nor an FTS clause builds a scalar query, equivalent to
@@ -635,7 +658,10 @@ impl SearchQueryBuilder {
                     code: ErrorCode::InvalidArgument,
                     message: "field_name is required".into(),
                 })?;
-                let mut query = SearchQuery::new(&field_name, &vector, topk)?;
+                let mut query = match vector {
+                    DenseVector::F32(values) => SearchQuery::new(&field_name, &values, topk)?,
+                    DenseVector::F16(values) => SearchQuery::new_f16(&field_name, &values, topk)?,
+                };
                 if let Some(payload) = &fts {
                     query.set_fts(payload)?;
                 }
@@ -851,7 +877,7 @@ mod tests {
             .output_fields(&["name", "age"]);
 
         assert_eq!(builder.field_name, Some("test_field".to_string()));
-        assert_eq!(builder.vector, Some(vec![1.0, 2.0, 3.0]));
+        assert_eq!(builder.vector, Some(DenseVector::F32(vec![1.0, 2.0, 3.0])));
         assert_eq!(builder.topk, 5);
         assert_eq!(builder.filter, Some("age > 18".to_string()));
         assert_eq!(builder.include_vector, Some(true));
@@ -976,7 +1002,7 @@ mod tests {
             .vector(&[1.0, 2.0])
             .filter("status = 'active'");
         assert_eq!(builder.field_name, Some("test_field".to_string()));
-        assert_eq!(builder.vector, Some(vec![1.0, 2.0]));
+        assert_eq!(builder.vector, Some(DenseVector::F32(vec![1.0, 2.0])));
         assert_eq!(builder.filter, Some("status = 'active'".to_string()));
         assert!(builder.include_vector.is_none());
         assert!(builder.output_fields.is_none());
@@ -987,7 +1013,7 @@ mod tests {
         let builder = SearchQueryBuilder::new()
             .field_name("test_field")
             .vector(&[]);
-        assert_eq!(builder.vector, Some(vec![]));
+        assert_eq!(builder.vector, Some(DenseVector::F32(vec![])));
     }
 
     #[test]
@@ -1031,7 +1057,7 @@ mod tests {
         let builder = SearchQueryBuilder::new()
             .field_name("test_field")
             .vector(&large_vector);
-        assert_eq!(builder.vector.as_ref().unwrap().len(), 1024);
+        assert_eq!(builder.vector, Some(DenseVector::F32(large_vector)));
     }
 
     #[test]
