@@ -164,8 +164,11 @@ fn test_fts_code_filter_exposes_identifier_subwords() {
         "code filter must expose the snake_case subword"
     );
 
-    assert!(
-        contents("http").iter().all(|c| !c.contains("snake_case")),
-        "the subword must not leak across documents"
+    // An ordinary prose token is untouched: the filter adds subwords, it does
+    // not replace the tokenizer's own output.
+    assert_eq!(
+        contents("databases"),
+        vec!["unrelated prose about vector databases".to_string()],
+        "ordinary tokens must survive the code filter"
     );
 }
